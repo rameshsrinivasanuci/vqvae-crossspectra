@@ -89,27 +89,18 @@ def train_model(model, train_loader, val_loader, cfg, n_epochs, device,
                 "val_err", "active", "dist"]}
     collapse_count, stop_reason = 0, "max_epochs"
 
-    # gradient accumulation: ACCUM_STEPS micro-batches per optimizer step, so the
-    # effective batch is BATCH_SIZE * ACCUM_STEPS at the memory cost of BATCH_SIZE.
-    # Defaults to 1 (no accumulation) for bundles written before this was added.
-    accum_steps = max(1, int(cfg.get("ACCUM_STEPS", 1)))
     for epoch in range(n_epochs):
         model.train()
         tl = tr = 0.0
-        optimizer.zero_grad()
-        n_batches = len(train_loader)
-        for i, batch in enumerate(train_loader):
+        for batch in train_loader:
             batch = batch.to(device)
             _, _, _, losses = model(batch)
-            # scale by 1/accum_steps so the accumulated gradient is the MEAN over
-            # the effective batch (not the sum -> learning rate unchanged).
-            (losses["total"] / accum_steps).backward()
+            optimizer.zero_grad()
+            losses["total"].backward()
+            optimizer.step()
             tl += losses["total"].item()
             tr += losses["recon"].item()
-            if ((i + 1) % accum_steps == 0) or (i + 1 == n_batches):
-                optimizer.step()
-                optimizer.zero_grad()
-        n_tr = n_batches
+        n_tr = len(train_loader)
 
         model.eval()
         vl = vr = ve = 0.0
